@@ -1,0 +1,543 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Playlist Shuffler</title>
+<style>
+  :root {
+    --bg: #f6f7f6; --surface: #ffffff; --surface-2: #eef1ee; --text: #121412; --muted: #5d655e;
+    --border: #d9ded9; --accent: #1db954; --accent-ink: #0b3d1d; --danger: #c0392b; --radius: 12px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0f1110; --surface: #181b19; --surface-2: #222624; --text: #eef2ef; --muted: #9aa39c;
+      --border: #2c312e; --accent: #1ed760; --accent-ink: #04140a; --danger: #ff6b5b; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 16px 64px; }
+  h1 { font-size: 28px; margin: 0 0 4px; letter-spacing: -0.02em; }
+  h2 { font-size: 18px; margin: 0 0 12px; }
+  .sub { color: var(--muted); margin: 0 0 24px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; margin-bottom: 16px; }
+  label { display: block; font-weight: 600; margin-bottom: 6px; }
+  input[type=text], input[type=search] { width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--surface-2); color: var(--text); font: inherit; }
+  button { font: inherit; font-weight: 600; border: 0; border-radius: 999px; padding: 10px 18px; cursor: pointer;
+    background: var(--surface-2); color: var(--text); }
+  button.primary { background: var(--accent); color: var(--accent-ink); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  button.link { background: none; padding: 0; color: var(--muted); text-decoration: underline; font-weight: 500; }
+  code { background: var(--surface-2); padding: 2px 6px; border-radius: 6px; word-break: break-all; }
+  ol.steps { padding-left: 20px; margin: 0 0 16px; } ol.steps li { margin-bottom: 6px; }
+  .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .spacer { flex: 1; }
+  .muted { color: var(--muted); }
+  .error { color: var(--danger); white-space: pre-wrap; }
+  .list { list-style: none; margin: 0; padding: 0; }
+  .pl { display: flex; gap: 12px; align-items: center; padding: 8px; border-radius: 8px; cursor: pointer; }
+  .pl:hover, .pl:focus-visible { background: var(--surface-2); outline: none; }
+  .pl img, .pl .ph, .trk img, .trk .ph { width: 48px; height: 48px; border-radius: 6px; object-fit: cover; background: var(--surface-2); flex: none; }
+  .trk img, .trk .ph { width: 36px; height: 36px; border-radius: 4px; }
+  .pl .name, .trk .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pl .meta, .trk .meta { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .grow { min-width: 0; flex: 1; }
+  .trk { display: flex; gap: 10px; align-items: center; padding: 5px 0; }
+  .trk .num { width: 28px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
+  .opt { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 12px; cursor: pointer; }
+  .opt input { margin-top: 4px; accent-color: var(--accent); }
+  .opt b { display: block; } .opt span { color: var(--muted); font-size: 13px; }
+  .bar { height: 8px; background: var(--surface-2); border-radius: 999px; overflow: hidden; margin: 12px 0 6px; }
+  .bar > div { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+  .hero { display: flex; gap: 16px; align-items: center; }
+  .hero img, .hero .ph { width: 88px; height: 88px; border-radius: 8px; object-fit: cover; background: var(--surface-2); flex: none; }
+  .stat { display: inline-block; background: var(--surface-2); border-radius: 8px; padding: 4px 10px; font-size: 13px; margin: 0 6px 6px 0; }
+  .preview { max-height: 420px; overflow-y: auto; margin-top: 8px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Playlist Shuffler</h1>
+  <p class="sub">Shuffle the <em>custom order</em> of a Spotify playlist for good, so songs you added album by album get mixed up.</p>
+
+  <!-- Step 1: setup -->
+  <section id="setup" class="card" hidden>
+    <h2>One-time setup</h2>
+    <ol class="steps">
+      <li>Go to <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">developer.spotify.com/dashboard</a> and click <b>Create app</b>.</li>
+      <li>Add this <b>Redirect URI</b> exactly: <code id="redirectShow"></code></li>
+      <li>Under “Which API/SDKs are you planning to use?” tick <b>Web API</b>, then save.</li>
+      <li>Copy the app’s <b>Client ID</b> and paste it below.</li>
+    </ol>
+    <label for="clientId">Client ID</label>
+    <input id="clientId" type="text" autocomplete="off" spellcheck="false" placeholder="e.g. 1a2b3c4d5e6f…">
+    <p class="row" style="margin-top:12px"><button id="loginBtn" class="primary">Log in with Spotify</button></p>
+    <p id="setupErr" class="error"></p>
+  </section>
+
+  <!-- Step 2: choose playlist -->
+  <section id="picker" hidden>
+    <div class="card">
+      <div class="row">
+        <div class="grow">Logged in as <b id="meName"></b></div>
+        <button id="logoutBtn" class="link">Log out</button>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Choose a playlist</h2>
+      <input id="search" type="search" placeholder="Search your playlists…">
+      <p class="muted" style="font-size:13px">Only playlists you own or collaborate on are shown, since Spotify only lets you reorder those.</p>
+      <ul id="playlists" class="list"></ul>
+      <p id="pickerMsg" class="muted"></p>
+    </div>
+  </section>
+
+  <!-- Step 3: shuffle -->
+  <section id="detail" hidden>
+    <p><button id="backBtn" class="link">← All playlists</button></p>
+    <div class="card hero">
+      <div id="heroImg"></div>
+      <div class="grow">
+        <h2 id="plName" style="margin:0"></h2>
+        <div id="plMeta" class="muted"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Options</h2>
+      <label class="opt"><input type="checkbox" id="spread" checked>
+        <div><b>Spread out albums</b><span>Avoids back-to-back songs from the same album. A plain random shuffle can still leave clumps.</span></div></label>
+      <label class="opt"><input type="radio" name="mode" value="fast" id="modeFast" checked>
+        <div><b>Fast</b><span>Rewrites the playlist in big batches, which takes a few seconds. Every song’s “Date added” resets to now.</span></div></label>
+      <label class="opt"><input type="radio" name="mode" value="move" id="modeMove">
+        <div><b>Keep “Date added”</b><span>Moves songs one at a time, about one song per 0.2–0.5s, so expect a couple of minutes for big playlists. Required if the playlist has local files.</span></div></label>
+      <p id="modeNote" class="muted" style="font-size:13px"></p>
+    </div>
+
+    <div class="card">
+      <div class="row">
+        <h2 style="margin:0">Preview</h2><div class="spacer"></div>
+        <button id="rerollBtn">🎲 Re-roll</button>
+      </div>
+      <div id="stats" style="margin-top:12px"></div>
+      <ol id="preview" class="list preview"></ol>
+    </div>
+
+    <div class="card">
+      <div class="row">
+        <button id="applyBtn" class="primary">Shuffle this playlist</button>
+        <button id="undoBtn" hidden>↩ Restore previous order</button>
+      </div>
+      <div id="progressWrap" hidden><div class="bar"><div id="progress"></div></div></div>
+      <p id="status" class="muted"></p>
+      <p id="detailErr" class="error"></p>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  'use strict';
+
+  // ---------- config & storage ----------
+  const API = 'https://api.spotify.com/v1';
+  const AUTH = 'https://accounts.spotify.com';
+  const SCOPES = 'playlist-read-private playlist-read-collaborative playlist-modify-public playlist-modify-private';
+  const REDIRECT_URI = location.origin + location.pathname.replace(/index\.html$/, '');
+
+  const store = {
+    get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+    del(k) { try { localStorage.removeItem(k); } catch {} },
+    getJSON(k) { try { return JSON.parse(this.get(k)); } catch { return null; } },
+    setJSON(k, v) { this.set(k, JSON.stringify(v)); },
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const show = (id) => { for (const s of ['setup', 'picker', 'detail']) $(s).hidden = s !== id; };
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  // ---------- PKCE auth ----------
+  function randomString(len) {
+    const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+    const bytes = crypto.getRandomValues(new Uint8Array(len));
+    return Array.from(bytes, (b) => chars[b % chars.length]).join('');
+  }
+  async function challengeFor(verifier) {
+    const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+    return btoa(String.fromCharCode(...new Uint8Array(hash))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  async function login() {
+    const clientId = $('clientId').value.trim();
+    if (!/^[A-Za-z0-9]{16,64}$/.test(clientId)) { $('setupErr').textContent = 'That doesn’t look like a Client ID.'; return; }
+    if (!window.crypto?.subtle) { $('setupErr').textContent = 'Open this page at http://127.0.0.1:… (not a file:// link), or browser crypto is unavailable.'; return; }
+    store.set('clientId', clientId);
+    const verifier = randomString(64);
+    const state = randomString(16);
+    store.set('pkceVerifier', verifier);
+    store.set('pkceState', state);
+    const params = new URLSearchParams({
+      response_type: 'code', client_id: clientId, scope: SCOPES, redirect_uri: REDIRECT_URI,
+      code_challenge_method: 'S256', code_challenge: await challengeFor(verifier), state,
+    });
+    location.href = `${AUTH}/authorize?${params}`;
+  }
+
+  async function tokenRequest(body) {
+    const res = await fetch(`${AUTH}/api/token`, {
+      method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error_description || data.error || `Token request failed (${res.status})`);
+    const prev = store.getJSON('tokens') || {};
+    const tokens = {
+      access: data.access_token,
+      refresh: data.refresh_token || prev.refresh,
+      expiresAt: Date.now() + (data.expires_in || 3600) * 1000,
+    };
+    store.setJSON('tokens', tokens);
+    return tokens;
+  }
+
+  async function handleRedirect() {
+    const q = new URLSearchParams(location.search);
+    if (!q.has('code') && !q.has('error')) return;
+    history.replaceState(null, '', REDIRECT_URI);
+    if (q.get('error')) throw new Error(`Spotify login was cancelled or failed: ${q.get('error')}`);
+    if (q.get('state') !== store.get('pkceState')) throw new Error('Login state mismatch. Please try logging in again.');
+    await tokenRequest({
+      grant_type: 'authorization_code', code: q.get('code'), redirect_uri: REDIRECT_URI,
+      client_id: store.get('clientId'), code_verifier: store.get('pkceVerifier'),
+    });
+    store.del('pkceVerifier'); store.del('pkceState');
+  }
+
+  async function accessToken(forceRefresh = false) {
+    let t = store.getJSON('tokens');
+    if (!t) throw new Error('Not logged in');
+    if (forceRefresh || Date.now() > t.expiresAt - 60_000) {
+      if (!t.refresh) throw new Error('Session expired, please log in again.');
+      t = await tokenRequest({ grant_type: 'refresh_token', refresh_token: t.refresh, client_id: store.get('clientId') });
+    }
+    return t.access;
+  }
+
+  function logout() { store.del('tokens'); location.reload(); }
+
+  // ---------- API helper ----------
+  async function api(path, { method = 'GET', body } = {}, attempt = 0) {
+    const url = path.startsWith('http') ? path : API + path;
+    const res = await fetch(url, {
+      method,
+      headers: { Authorization: `Bearer ${await accessToken(attempt === 1 && api._lastStatus === 401)}`,
+        ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    api._lastStatus = res.status;
+    if (res.status === 401 && attempt === 0) return api(path, { method, body }, 1);
+    if ((res.status === 429 || res.status >= 500) && attempt < 6) {
+      const wait = Number(res.headers.get('Retry-After')) || Math.min(2 ** attempt, 10);
+      setStatus(`Spotify asked us to slow down, waiting ${wait}s…`);
+      await sleep(wait * 1000 + 250);
+      return api(path, { method, body }, attempt + 2);
+    }
+    const text = await res.text();
+    const data = text ? JSON.parse(text) : null;
+    if (!res.ok) {
+      const err = new Error(data?.error?.message || `Spotify error ${res.status}`);
+      err.status = res.status;
+      throw err;
+    }
+    return data;
+  }
+
+  // Spotify renamed /playlists/{id}/tracks → /items in Feb 2026. Try the new one, fall back to the old.
+  let itemsSeg = 'items';
+  async function playlistItemsCall(id, opts, query = '') {
+    try { return await api(`/playlists/${id}/${itemsSeg}${query}`, opts); }
+    catch (e) {
+      if ((e.status === 404 || e.status === 410) && itemsSeg === 'items') { itemsSeg = 'tracks'; return api(`/playlists/${id}/${itemsSeg}${query}`, opts); }
+      throw e;
+    }
+  }
+
+  async function getAllPages(firstPage) {
+    const out = [...(firstPage.items || [])];
+    let next = firstPage.next;
+    while (next) { const page = await api(next); out.push(...(page.items || [])); next = page.next; }
+    return out;
+  }
+
+  // ---------- state ----------
+  let me = null;
+  let playlists = [];
+  let current = null;   // { playlist, entries }
+  let order = [];       // proposed new order (array of entry objects)
+
+  // ---------- playlist picker ----------
+  async function loadPicker() {
+    show('picker');
+    $('pickerMsg').textContent = 'Loading playlists…';
+    me = await api('/me');
+    $('meName').textContent = me.display_name || me.id;
+    const all = await getAllPages(await api('/me/playlists?limit=50'));
+    playlists = all.filter((p) => p && (p.owner?.id === me.id || p.collaborative));
+    renderPlaylists();
+  }
+
+  const countOf = (p) => p.items?.total ?? p.tracks?.total;
+
+  function renderPlaylists() {
+    const q = $('search').value.trim().toLowerCase();
+    const list = playlists.filter((p) => !q || p.name.toLowerCase().includes(q));
+    $('playlists').innerHTML = list.map((p, i) => `
+      <li class="pl" tabindex="0" data-i="${playlists.indexOf(p)}">
+        ${p.images?.length ? `<img src="${esc(p.images.at(-1).url)}" alt="">` : '<div class="ph"></div>'}
+        <div class="grow"><div class="name">${esc(p.name)}</div>
+        <div class="meta">${countOf(p) ?? '?'} songs${p.collaborative ? ' · collaborative' : ''}</div></div>
+      </li>`).join('');
+    $('pickerMsg').textContent = list.length ? '' : (playlists.length ? 'No matches.' : 'No editable playlists found.');
+  }
+
+  function pickFromEvent(e) {
+    const li = e.target.closest('.pl');
+    if (li) openPlaylist(playlists[+li.dataset.i]).catch(showDetailError);
+  }
+
+  // ---------- load a playlist ----------
+  async function fetchEntries(playlistId) {
+    const first = await playlistItemsCall(playlistId, {}, '?limit=100&additional_types=track,episode');
+    const raw = await getAllPages(first);
+    return raw.map((e, pos) => {
+      const t = e.item ?? e.track ?? null;   // field is `item` after the Feb 2026 rename, `track` before
+      const local = !!(e.is_local || t?.is_local || t?.uri?.startsWith('spotify:local:'));
+      const album = t?.album;
+      return {
+        pos,
+        uri: t?.uri || null,
+        name: t?.name || '(unavailable)',
+        artist: t?.artists?.map((a) => a.name).join(', ') || t?.show?.name || '',
+        albumKey: album?.id || (album?.name ? `${album.name}|${t?.artists?.[0]?.name}` : null) || t?.show?.id || t?.uri || `pos${pos}`,
+        albumName: album?.name || t?.show?.name || '',
+        image: (album?.images || t?.images || t?.show?.images || []).at(-1)?.url || null,
+        local,
+        writable: !!t?.uri && !local, // can be re-added via the API
+      };
+    });
+  }
+
+  async function openPlaylist(p) {
+    show('detail');
+    $('detailErr').textContent = '';
+    setStatus('Loading songs…');
+    $('plName').textContent = p.name;
+    $('heroImg').innerHTML = p.images?.length ? `<img src="${esc(p.images[0].url)}" alt="">` : '<div class="ph"></div>';
+    $('preview').innerHTML = ''; $('stats').innerHTML = '';
+    const entries = await fetchEntries(p.id);
+    current = { playlist: p, entries };
+    const albums = new Set(entries.map((e) => e.albumKey)).size;
+    const unwritable = entries.filter((e) => !e.writable).length;
+    $('plMeta').textContent = `${entries.length} songs · ${albums} albums`;
+    $('modeFast').disabled = unwritable > 0;
+    if (unwritable > 0) $('modeMove').checked = true;
+    $('modeNote').textContent = unwritable > 0
+      ? `This playlist has ${unwritable} local or unavailable song${unwritable > 1 ? 's' : ''}. Fast mode would drop them, so “Keep Date added” is used.`
+      : '';
+    updateUndo();
+    reroll();
+    setStatus('');
+  }
+
+  // ---------- shuffling ----------
+  function fisherYates(a) {
+    for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+    return a;
+  }
+
+  // Each album's songs are spaced evenly through the playlist (with jitter), then a pass breaks up any remaining neighbours.
+  function spreadShuffle(entries) {
+    const groups = new Map();
+    for (const e of entries) { if (!groups.has(e.albumKey)) groups.set(e.albumKey, []); groups.get(e.albumKey).push(e); }
+    const keyed = [];
+    for (const g of groups.values()) {
+      fisherYates(g);
+      const n = g.length, offset = Math.random() / n;
+      g.forEach((e, i) => keyed.push({ e, k: offset + i / n + (Math.random() - 0.5) * 0.3 / n }));
+    }
+    keyed.sort((a, b) => a.k - b.k);
+    const out = keyed.map((x) => x.e);
+    for (let i = 1; i < out.length; i++) {
+      if (out[i].albumKey !== out[i - 1].albumKey) continue;
+      let j = i + 1;
+      while (j < out.length && out[j].albumKey === out[i - 1].albumKey) j++;
+      if (j < out.length) out.splice(i, 0, out.splice(j, 1)[0]);
+    }
+    return out;
+  }
+
+  const sameAlbumPairs = (arr) => arr.reduce((n, e, i) => n + (i > 0 && e.albumKey === arr[i - 1].albumKey ? 1 : 0), 0);
+
+  function reroll() {
+    if (!current) return;
+    order = $('spread').checked ? spreadShuffle(current.entries.slice()) : fisherYates(current.entries.slice());
+    renderPreview();
+  }
+
+  function renderPreview() {
+    const before = sameAlbumPairs(current.entries), after = sameAlbumPairs(order);
+    $('stats').innerHTML = `<span class="stat">Back-to-back same-album songs: <b>${before}</b> now → <b>${after}</b> after</span>`;
+    $('preview').innerHTML = order.map((e, i) => `
+      <li class="trk"><span class="num">${i + 1}</span>
+        ${e.image ? `<img src="${esc(e.image)}" alt="" loading="lazy">` : '<div class="ph"></div>'}
+        <div class="grow"><div class="name">${esc(e.name)}</div><div class="meta">${esc(e.artist)}${e.albumName ? ' · ' + esc(e.albumName) : ''}</div></div>
+      </li>`).join('');
+  }
+
+  // ---------- writing to Spotify ----------
+  function setStatus(msg) { $('status').textContent = msg; }
+  function setProgress(done, total) {
+    $('progressWrap').hidden = total === 0;
+    $('progress').style.width = total ? `${Math.round((done / total) * 100)}%` : '0';
+  }
+
+  // Replace the whole playlist: first 100 via PUT, the rest appended in batches of 100.
+  async function writeFast(id, uris) {
+    const batches = Math.ceil(uris.length / 100) || 1;
+    await playlistItemsCall(id, { method: 'PUT', body: { uris: uris.slice(0, 100) } });
+    setProgress(1, batches);
+    for (let b = 1; b < batches; b++) {
+      await playlistItemsCall(id, { method: 'POST', body: { uris: uris.slice(b * 100, b * 100 + 100) } });
+      setProgress(b + 1, batches);
+    }
+  }
+
+  // Reorder in place, one move per position (keeps "date added" and local files).
+  async function writeMoves(id, currentOrder, target) {
+    const cur = currentOrder.slice();
+    const n = target.length;
+    let moves = 0;
+    for (let i = 0; i < n; i++) {
+      const j = cur.indexOf(target[i], i);
+      if (j !== i) {
+        await playlistItemsCall(id, { method: 'PUT', body: { range_start: j, insert_before: i, range_length: 1 } });
+        cur.splice(i, 0, cur.splice(j, 1)[0]);
+        moves++;
+      }
+      setProgress(i + 1, n);
+      if (i % 5 === 0) setStatus(`Moving songs… ${i + 1} / ${n}`);
+    }
+    return moves;
+  }
+
+  const sameSequence = (a, b) => a.length === b.length && a.every((e, i) => e.uri === b[i].uri);
+
+  // Guard against the playlist having changed since we loaded it.
+  async function freshEntriesOrThrow() {
+    const fresh = await fetchEntries(current.playlist.id);
+    if (!sameSequence(fresh, current.entries)) {
+      current.entries = fresh;
+      reroll();
+      throw new Error('The playlist changed since it was loaded. I reloaded it and made a new preview. Check it, then press Shuffle again.');
+    }
+  }
+
+  async function applyOrder(target, { label }) {
+    const { playlist, entries } = current;
+    const mode = document.querySelector('input[name=mode]:checked').value;
+    const canFast = entries.every((e) => e.writable);
+    if (mode === 'fast' && canFast) {
+      await writeFast(playlist.id, target.map((e) => e.uri));
+    } else {
+      await writeMoves(playlist.id, entries, target);
+    }
+    current.entries = target.slice();
+    setStatus(`${label} Open Spotify and sort by “Custom order” to see it (you may need to pull to refresh).`);
+  }
+
+  async function onApply() {
+    $('detailErr').textContent = '';
+    lockUI(true);
+    try {
+      setStatus('Double-checking the playlist…');
+      await freshEntriesOrThrow();
+      // Save a backup of the current order first, so it can always be restored.
+      store.setJSON(`backup:${current.playlist.id}`, { uris: current.entries.map((e) => e.uri), savedAt: Date.now() });
+      setStatus('Shuffling…');
+      await applyOrder(order, { label: '✅ Shuffled!' });
+      updateUndo();
+      renderPreview();
+    } catch (e) { showDetailError(e); }
+    finally { lockUI(false); }
+  }
+
+  async function onUndo() {
+    const backup = store.getJSON(`backup:${current.playlist.id}`);
+    if (!backup) return;
+    $('detailErr').textContent = '';
+    lockUI(true);
+    try {
+      setStatus('Loading playlist…');
+      const fresh = await fetchEntries(current.playlist.id);
+      // Match each backed-up song to a song currently in the playlist (handles duplicates).
+      const pool = new Map();
+      for (const e of fresh) { const k = e.uri ?? `none:${e.name}`; if (!pool.has(k)) pool.set(k, []); pool.get(k).push(e); }
+      const target = [];
+      for (const uri of backup.uris) { const hit = pool.get(uri ?? 'none:(unavailable)')?.shift(); if (hit) target.push(hit); }
+      for (const rest of pool.values()) target.push(...rest); // songs added since the backup go at the end
+      current.entries = fresh;
+      setStatus('Restoring…');
+      await applyOrder(target, { label: '↩ Restored the previous order.' });
+      store.del(`backup:${current.playlist.id}`);
+      updateUndo();
+      reroll();
+    } catch (e) { showDetailError(e); }
+    finally { lockUI(false); }
+  }
+
+  function updateUndo() { $('undoBtn').hidden = !store.get(`backup:${current?.playlist.id}`); }
+
+  function lockUI(on) {
+    for (const id of ['applyBtn', 'undoBtn', 'rerollBtn', 'backBtn', 'spread']) $(id).disabled = on;
+    if (!on) setTimeout(() => setProgress(0, 0), 1500);
+  }
+
+  function showDetailError(e) {
+    console.error(e);
+    let msg = e.message || String(e);
+    if (e.status === 403) msg += '\n\nSpotify refused this (403). Make sure your Spotify account is added under “User Management” in your app’s dashboard, and that you own this playlist.';
+    $('detailErr').textContent = msg;
+    setStatus('');
+  }
+
+  // ---------- wire up ----------
+  $('redirectShow').textContent = REDIRECT_URI;
+  $('clientId').value = store.get('clientId') || '';
+  $('loginBtn').onclick = () => login().catch((e) => ($('setupErr').textContent = e.message));
+  $('logoutBtn').onclick = logout;
+  $('search').oninput = renderPlaylists;
+  $('playlists').onclick = pickFromEvent;
+  $('playlists').onkeydown = (e) => { if (e.key === 'Enter') pickFromEvent(e); };
+  $('backBtn').onclick = () => { current = null; show('picker'); };
+  $('rerollBtn').onclick = reroll;
+  $('spread').onchange = reroll;
+  $('applyBtn').onclick = onApply;
+  $('undoBtn').onclick = onUndo;
+
+  (async () => {
+    try {
+      await handleRedirect();
+      if (store.get('tokens')) await loadPicker();
+      else show('setup');
+    } catch (e) {
+      show('setup');
+      $('setupErr').textContent = e.message;
+    }
+  })();
+})();
+</script>
+</body>
+</html>
